@@ -73,6 +73,26 @@ def _run_powershell(script, timeout):
     )
 
 
+# Only these driver categories are surfaced — everything else Windows Update
+# might offer (printers, HID, smart cards, etc.) is filtered out. Matched by
+# keyword against WU's DriverClass plus the update title/description, since
+# the exact DriverClass string varies by device (e.g. "Net" vs "Network").
+_CATEGORY_KEYWORDS = {
+    "Audio": ("audio", "sound", "media"),
+    "Connectivity": ("net", "network", "bluetooth", "wireless", "wifi", "modem", "ethernet"),
+    "Display": ("display", "video", "graphics", "monitor"),
+    "System": ("system", "chipset", "motherboard", "smbus"),
+}
+
+
+def _categorize(device_class, name, description):
+    text = f"{device_class} {name} {description}".lower()
+    for category, keywords in _CATEGORY_KEYWORDS.items():
+        if any(k in text for k in keywords):
+            return category
+    return None
+
+
 def scan_driver_updates(progress_cb=None):
     """Returns (updates, error_message)."""
     if progress_cb:
@@ -98,13 +118,20 @@ def scan_driver_updates(progress_cb=None):
 
     updates = []
     for d in data:
+        name = d.get("Title") or "Unknown driver"
+        device_class = d.get("DeviceClass") or ""
+        description = d.get("Description") or ""
+        category = _categorize(device_class, name, description)
+        if category is None:
+            continue  # out of scope: only Audio / Connectivity / Display / System
         updates.append({
-            "name": d.get("Title") or "Unknown driver",
+            "name": name,
+            "category": category,
             "provider": d.get("Provider") or "",
-            "device_class": d.get("DeviceClass") or "",
+            "device_class": device_class,
             "kb": d.get("KB") or "",
             "size": int(d.get("Size") or 0),
-            "description": d.get("Description") or "",
+            "description": description,
             "selected": False,  # opt-in: driver installs are riskier than software updates
         })
     return updates, None

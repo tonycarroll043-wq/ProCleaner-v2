@@ -840,13 +840,14 @@ class DriverPage(Page):
         v = QVBoxLayout(p); v.setContentsMargins(28, 26, 28, 26); v.setSpacing(14)
         v.addLayout(header("Driver Updater", "Check Windows Update for hardware driver updates"))
 
-        warn = QLabel("Driver updates aren't pre-selected — pick specific ones, and "
-                       "consider a restore point first in case a driver causes issues.")
+        warn = QLabel("Checks Audio, Connectivity, Display, and System drivers only. "
+                       "Nothing is pre-selected — pick specific ones, and consider a "
+                       "restore point first in case a driver causes issues.")
         warn.setObjectName("subtitle")
         warn.setWordWrap(True)
         v.addWidget(warn)
 
-        self.table = table(["", "Driver", "Provider", "Class", "KB", "Size"])
+        self.table = table(["", "Driver", "Category", "Provider", "KB", "Size"])
         self.table.setColumnWidth(0, 30)
         v.addWidget(self.table, 1)
 
@@ -887,13 +888,13 @@ class DriverPage(Page):
         for r, d in enumerate(updates):
             self.table.setItem(r, 0, checkable_item(d["selected"], payload=d))
             self.table.setItem(r, 1, QTableWidgetItem(d["name"]))
-            self.table.setItem(r, 2, QTableWidgetItem(d["provider"]))
-            self.table.setItem(r, 3, QTableWidgetItem(d["device_class"]))
+            self.table.setItem(r, 2, QTableWidgetItem(d["category"]))
+            self.table.setItem(r, 3, QTableWidgetItem(d["provider"]))
             self.table.setItem(r, 4, QTableWidgetItem(d["kb"]))
             self.table.setItem(r, 5, QTableWidgetItem(cleaner.format_size(d["size"])))
         self.table.setSortingEnabled(True)
         if not updates and not err:
-            self.status.showMessage("No driver updates found", 5000)
+            self.status.showMessage("No Audio/Connectivity/Display/System driver updates found", 5000)
 
     def _install(self):
         selected = checked_payloads(self.table)
