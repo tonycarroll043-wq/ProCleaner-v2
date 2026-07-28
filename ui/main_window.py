@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 from core import __version__
 from core import cleaner, disk_analyzer, duplicate_finder, health_check
 from core import registry_cleaner, software_updater, startup_manager
-from core import uninstaller, browser_cleaner
+from core import uninstaller, browser_cleaner, driver_updater
 from ui.styles import STYLESHEET
 
 
@@ -147,6 +147,7 @@ NAV = [
     NavEntry("startup",   "Startup",         "⏵"),
     NavEntry("uninstall", "Uninstaller",     "✕"),
     NavEntry("updates",   "Updates",         "↑"),
+    NavEntry("drivers",   "Drivers",         "⚙"),
     NavEntry("health",    "Health Check",    "♡"),
     NavEntry("processes", "Processes",       "▤"),
 ]
@@ -829,6 +830,93 @@ class UpdatesPage(Page):
         self.run(software_updater.upgrade_all, done, self.apps, label="Updating apps")
 
 
+# ============ DRIVERS =========================================================
+
+class DriverPage(Page):
+    key = "drivers"
+
+    def build(self) -> QWidget:
+        p = QWidget(); p.setObjectName("page")
+        v = QVBoxLayout(p); v.setContentsMargins(28, 26, 28, 26); v.setSpacing(14)
+        v.addLayout(header("Driver Updater", "Check Windows Update for hardware driver updates"))
+
+        warn = QLabel("Driver updates aren't pre-selected — pick specific ones, and "
+                       "consider a restore point first in case a driver causes issues.")
+        warn.setObjectName("subtitle")
+        warn.setWordWrap(True)
+        v.addWidget(warn)
+
+        self.table = table(["", "Driver", "Provider", "Class", "KB", "Size"])
+        self.table.setColumnWidth(0, 30)
+        v.addWidget(self.table, 1)
+
+        row = QHBoxLayout()
+        restore = push("Create restore point", "secondary"); restore.clicked.connect(self._restore_point)
+        sel_all = push("Select all", "secondary")
+        sel_all.clicked.connect(lambda: set_all_checked(self.table, True))
+        sel_none = push("Select none", "secondary")
+        sel_none.clicked.connect(lambda: set_all_checked(self.table, False))
+        scan = push("Check for driver updates", "secondary"); scan.clicked.connect(self._scan)
+        install = push("Install selected"); install.clicked.connect(self._install)
+        row.addWidget(restore); row.addStretch()
+        row.addWidget(sel_all); row.addWidget(sel_none); row.addWidget(scan); row.addWidget(install)
+        v.addLayout(row)
+        return p
+
+    def _restore_point(self):
+        def done(result):
+            ok, err = result
+            if ok:
+                QMessageBox.information(self.win, "Restore point", "Restore point created.")
+            else:
+                QMessageBox.warning(self.win, "Restore point",
+                    f"Could not create a restore point:\n{err}\n\n"
+                    "(Windows allows at most one per 24h, and System Restore must be enabled.)")
+        self.run(driver_updater.create_restore_point, done, label="Creating restore point")
+
+    def _scan(self):
+        self.table.setRowCount(0)
+        self.run(driver_updater.scan_driver_updates, self._populate, label="Checking Windows Update")
+
+    def _populate(self, result):
+        updates, err = result
+        if err:
+            QMessageBox.warning(self.win, "Driver updates", err)
+        self.table.setSortingEnabled(False)
+        self.table.setRowCount(len(updates))
+        for r, d in enumerate(updates):
+            self.table.setItem(r, 0, checkable_item(d["selected"], payload=d))
+            self.table.setItem(r, 1, QTableWidgetItem(d["name"]))
+            self.table.setItem(r, 2, QTableWidgetItem(d["provider"]))
+            self.table.setItem(r, 3, QTableWidgetItem(d["device_class"]))
+            self.table.setItem(r, 4, QTableWidgetItem(d["kb"]))
+            self.table.setItem(r, 5, QTableWidgetItem(cleaner.format_size(d["size"])))
+        self.table.setSortingEnabled(True)
+        if not updates and not err:
+            self.status.showMessage("No driver updates found", 5000)
+
+    def _install(self):
+        selected = checked_payloads(self.table)
+        if not selected:
+            return
+        if QMessageBox.question(self.win, "Confirm",
+                                f"Download and install {len(selected)} driver update(s)? "
+                                "This can require a reboot.") \
+                != QMessageBox.StandardButton.Yes:
+            return
+
+        def done(result):
+            installed, failed, reboot_required, err = result
+            msg = f"Installed {installed}\nFailed: {failed}"
+            if reboot_required:
+                msg += "\n\nA reboot is required to finish installing."
+            if err:
+                msg += f"\n\n{err}"
+            QMessageBox.information(self.win, "Done", msg)
+            self._scan()
+        self.run(driver_updater.install_driver_updates, done, selected, label="Installing drivers")
+
+
 # ============ HEALTH ==========================================================
 
 class HealthPage(Page):
@@ -932,6 +1020,7 @@ PAGE_CLASSES: dict[str, type[Page]] = {
     "startup": StartupPage,
     "uninstall": UninstallPage,
     "updates": UpdatesPage,
+    "drivers": DriverPage,
     "health": HealthPage,
     "processes": ProcessesPage,
 }
